@@ -1,0 +1,56 @@
+name: Build Costume APK
+on:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Create project
+        run: |
+          flutter create --platforms=android costume
+          cp main.dart costume/lib/main.dart
+          rm -rf costume/test
+          cd costume
+          flutter pub add speech_to_text flutter_tts shared_preferences android_intent_plus notification_listener_service url_launcher
+      - name: Add permissions
+        run: |
+          python3 - <<'PY'
+          p = 'costume/android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          top = '''<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+              <queries>
+                  <intent><action android:name="android.speech.RecognitionService"/></intent>
+                  <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+              </queries>
+              '''
+          service = '''    <service android:name="notification.listener.service.NotificationListener"
+                      android:label="Costume notifications"
+                      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.service.notification.NotificationListenerService"/>
+                      </intent-filter>
+                  </service>
+              '''
+          assert '<application' in s and '</application>' in s
+          s = s.replace('<application', top + '<application', 1)
+          s = s.replace('</application>', service + '</application>', 1)
+          s = s.replace('android:label="costume"', 'android:label="Costume"')
+          open(p, 'w').write(s)
+          PY
+      - name: Build
+        run: cd costume && flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: costume-apk
+          path: costume/build/app/outputs/flutter-apk/app-debug.apk
